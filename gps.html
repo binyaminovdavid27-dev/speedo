@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>GPS Спидометр</title>
+    <style>
+        :root { --bg: #09090b; --panel: #121212; --accent: #4ade80; --text: #e0e0e0; --danger: #ef4444; }
+        body { margin: 0; padding: 0; background-color: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        .speed-container { text-align: center; position: relative; margin-bottom: 20px; }
+        #speed-value { font-size: 110px; font-weight: bold; color: var(--accent); text-shadow: 0 0 30px rgba(74, 222, 128, 0.6); line-height: 1; font-family: 'Courier New', monospace; }
+        .unit { font-size: 24px; color: #888; font-weight: normal; }
+        .stats { display: flex; gap: 30px; margin-bottom: 40px; background: var(--panel); padding: 15px 30px; border-radius: 15px; border: 1px solid #333; }
+        .stat-box { text-align: center; }
+        .stat-label { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px; }
+        .stat-value { font-size: 24px; font-weight: bold; color: #fff; margin-top: 5px; }
+        #accuracy { font-size: 12px; color: #666; margin-bottom: 10px; }
+        .controls { display: flex; flex-direction: column; gap: 15px; width: 80%; max-width: 300px; }
+        button { padding: 15px; font-size: 18px; font-weight: bold; border-radius: 12px; border: none; cursor: pointer; transition: all 0.2s; }
+        .btn-start { background: var(--accent); color: #000; box-shadow: 0 0 20px rgba(74, 222, 128, 0.3); }
+        .btn-start:active { transform: scale(0.95); background: #22c55e; }
+        .btn-stop { background: var(--danger); color: #fff; box-shadow: 0 0 20px rgba(239, 68, 68, 0.3); }
+        .btn-stop:active { transform: scale(0.95); background: #b91c1c; }
+        .btn-reset { background: #333; color: #ccc; }
+        .btn-reset:active { background: #222; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div id="accuracy">Ожидание GPS...</div>
+    <div class="speed-container">
+        <span id="speed-value">0.0</span><span class="unit"> км/ч</span>
+    </div>
+    <div class="stats">
+        <div class="stat-box">
+            <div class="stat-label">Макс. скорость</div>
+            <div class="stat-value" id="max-speed">0.0</div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-label">Дистанция</div>
+            <div class="stat-value" id="distance">0.00 <span style="font-size:12px;">км</span></div>
+        </div>
+    </div>
+    <div class="controls">
+        <button id="btn-start" class="btn-start" onclick="startTracking()">▶ НАЧАТЬ</button>
+        <button id="btn-stop" class="btn-stop hidden" onclick="stopTracking()">⏹ СТОП</button>
+        <button class="btn-reset" onclick="resetStats()">🔄 СБРОСИТЬ</button>
+    </div>
+
+    <script>
+        let watchId = null, maxSpeed = 0, totalDistance = 0, lastLat = null, lastLon = null, lastTime = null, isTracking = false;
+        const speedEl = document.getElementById('speed-value'), maxSpeedEl = document.getElementById('max-speed'), distEl = document.getElementById('distance'), accEl = document.getElementById('accuracy'), btnStart = document.getElementById('btn-start'), btnStop = document.getElementById('btn-stop');
+
+        function getDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        }
+
+        function startTracking() {
+            if (!navigator.geolocation) { alert("GPS не поддерживается"); return; }
+            isTracking = true; btnStart.classList.add('hidden'); btnStop.classList.remove('hidden');
+            resetStats(); accEl.innerText = "Поиск спутников...";
+            watchId = navigator.geolocation.watchPosition((position) => {
+                if (!isTracking) return;
+                const { latitude, longitude, speed, accuracy } = position.coords;
+                const time = position.timestamp;
+                accEl.innerText = `Точность: ±${Math.round(accuracy)} м`;
+                let currentSpeed = (speed !== null && speed >= 0) ? speed * 3.6 : 0;
+                if (lastLat !== null) {
+                    const dist = getDistance(lastLat, lastLon, latitude, longitude);
+                    if (dist > 0.005) totalDistance += dist;
+                }
+                lastLat = latitude; lastLon = longitude; lastTime = time;
+                if (currentSpeed > 300 || currentSpeed < 0) currentSpeed = 0;
+                speedEl.innerText = currentSpeed.toFixed(1);
+                if (currentSpeed > maxSpeed) { maxSpeed = currentSpeed; maxSpeedEl.innerText = maxSpeed.toFixed(1); }
+                distEl.innerHTML = `${totalDistance.toFixed(2)} <span style="font-size:12px;">км</span>`;
+            }, (error) => {
+                accEl.innerText = error.code === 1 ? "Нет разрешения на GPS" : "Ошибка GPS";
+                stopTracking();
+            }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+        }
+
+        function stopTracking() {
+            if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+            watchId = null; isTracking = false; btnStart.classList.remove('hidden'); btnStop.classList.add('hidden');
+            speedEl.innerText = "0.0"; accEl.innerText = "Остановлено";
+        }
+
+        function resetStats() {
+            maxSpeed = 0; totalDistance = 0; lastLat = null; lastLon = null; lastTime = null;
+            maxSpeedEl.innerText = "0.0"; distEl.innerHTML = `0.00 <span style="font-size:12px;">км</span>`; speedEl.innerText = "0.0";
+        }
+    </script>
+</body>
+</html>
