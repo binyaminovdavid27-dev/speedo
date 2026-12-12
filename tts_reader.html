@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>TTS Reader</title>
+    <style>
+        :root { --bg: #09090b; --panel: #121212; --accent: #4ade80; --text: #e0e0e0; --border: #333; }
+        body { margin: 0; padding: 15px; box-sizing: border-box; background: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; min-height: 100vh; display: flex; flex-direction: column; gap: 12px; }
+        h1 { color: var(--accent); font-size: 20px; text-align: center; margin: 0; }
+        .subtitle { text-align: center; color: #888; font-size: 12px; margin-top: -8px; }
+        textarea { width: 100%; box-sizing: border-box; background: var(--panel); color: var(--text); border: 2px solid var(--border); border-radius: 10px; padding: 12px; font-size: 15px; font-family: inherit; min-height: 150px; resize: vertical; outline: none; }
+        textarea:focus { border-color: var(--accent); }
+        .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .control-group { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+        .control-label { display: flex; justify-content: space-between; font-size: 12px; color: #aaa; }
+        .control-label b { color: var(--accent); }
+        select { width: 100%; background: #09090b; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 13px; outline: none; }
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; height: 20px; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); margin-top: -7px; }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 6px; background: #333; border-radius: 3px; }
+        .btns { display: flex; gap: 10px; }
+        button { flex: 1; padding: 15px; font-size: 16px; font-weight: bold; border: none; border-radius: 10px; cursor: pointer; }
+        .btn-play { background: var(--accent); color: #000; }
+        .btn-pause { background: #fbbf24; color: #000; }
+        .btn-stop { background: #ef4444; color: #fff; }
+        #status { text-align: center; font-size: 13px; color: #888; padding: 10px; background: var(--panel); border-radius: 8px; border: 1px solid var(--border); }
+    </style>
+</head>
+<body>
+    <h1>🗣 TTS Reader</h1>
+    <div class="subtitle">Читалка текста вслух</div>
+    <textarea id="text-input">Привет! Это тест синтезатора речи. Я могу читать текст с разной скоростью и разным голосом.</textarea>
+    <div class="control-group">
+        <div class="control-label"><span>🎤 Голос</span><b id="voice-count">Поиск...</b></div>
+        <select id="voice-select"><option>Загрузка...</option></select>
+    </div>
+    <div class="controls-grid">
+        <div class="control-group">
+            <div class="control-label"><span>⚡ Скорость</span><b id="rate-value">1.0x</b></div>
+            <input type="range" id="rate-slider" min="0.5" max="2" step="0.1" value="1">
+        </div>
+        <div class="control-group">
+            <div class="control-label"><span>🎵 Тон</span><b id="pitch-value">1.0</b></div>
+            <input type="range" id="pitch-slider" min="0.5" max="2" step="0.1" value="1">
+        </div>
+    </div>
+    <div class="btns">
+        <button class="btn-play" onclick="play()">▶ Читать</button>
+        <button class="btn-pause" onclick="pause()">⏸ Пауза</button>
+        <button class="btn-stop" onclick="stop()">⏹ Стоп</button>
+    </div>
+    <div id="status">Готов к работе</div>
+    <script>
+        const synth = window.speechSynthesis;
+        const textInput = document.getElementById('text-input');
+        const voiceSelect = document.getElementById('voice-select');
+        const voiceCount = document.getElementById('voice-count');
+        const rateSlider = document.getElementById('rate-slider');
+        const rateValue = document.getElementById('rate-value');
+        const pitchSlider = document.getElementById('pitch-slider');
+        const pitchValue = document.getElementById('pitch-value');
+        const statusEl = document.getElementById('status');
+        let voices = [];
+
+        function loadVoices() {
+            voices = synth.getVoices();
+            if (voices.length === 0) { voiceCount.innerText = "Нет голосов"; return; }
+            voiceCount.innerText = voices.length + " шт.";
+            voiceSelect.innerHTML = '';
+            voices.sort((a, b) => (a.lang.startsWith('ru') ? 0 : 1) - (b.lang.startsWith('ru') ? 0 : 1));
+            const groups = {};
+            voices.forEach(v => {
+                const lang = v.lang.split('-')[0].toUpperCase();
+                if (!groups[lang]) groups[lang] = [];
+                groups[lang].push(v);
+            });
+            Object.keys(groups).forEach(lang => {
+                const og = document.createElement('optgroup');
+                og.label = lang;
+                groups[lang].forEach(voice => {
+                    const opt = document.createElement('option');
+                    opt.value = voice.name;
+                    let icon = '🎤';
+                    const n = voice.name.toLowerCase();
+                    if (n.includes('female') || n.includes('woman') || n.includes('milena') || n.includes('katya')) icon = '👩';
+                    else if (n.includes('male') || n.includes('man') || n.includes('pavel') || n.includes('dmitri')) icon = '👨';
+                    opt.textContent = `${icon} ${voice.name}`;
+                    og.appendChild(opt);
+                });
+                voiceSelect.appendChild(og);
+            });
+        }
+        rateSlider.addEventListener('input', () => rateValue.innerText = rateSlider.value + 'x');
+        pitchSlider.addEventListener('input', () => pitchValue.innerText = pitchSlider.value);
+        function play() {
+            if (!textInput.value.trim()) { statusEl.innerText = "❌ Вставь текст"; return; }
+            synth.cancel();
+            const u = new SpeechSynthesisUtterance(textInput.value);
+            u.rate = parseFloat(rateSlider.value);
+            u.pitch = parseFloat(pitchSlider.value);
+            const v = voices.find(v => v.name === voiceSelect.value);
+            if (v) { u.voice = v; u.lang = v.lang; }
+            u.onstart = () => { statusEl.innerText = "🔊 Чтение..."; statusEl.style.color = "var(--accent)"; };
+            u.onend = () => { statusEl.innerText = "✅ Завершено"; statusEl.style.color = "#888"; };
+            u.onerror = () => { statusEl.innerText = "❌ Ошибка"; statusEl.style.color = "#ef4444"; };
+            synth.speak(u);
+        }
+        function pause() {
+            if (synth.speaking && !synth.paused) { synth.pause(); statusEl.innerText = "⏸ Пауза"; }
+            else if (synth.paused) { synth.resume(); statusEl.innerText = "🔊 Чтение..."; }
+        }
+        function stop() { synth.cancel(); statusEl.innerText = "⏹ Остановлено"; }
+        if (speechSynthesis.onvoiceschanged !== undefined) speechSynthesis.onvoiceschanged = loadVoices;
+        loadVoices();
+        setTimeout(loadVoices, 500);
+        setTimeout(loadVoices, 1500);
+    </script>
+</body>
+</html>
